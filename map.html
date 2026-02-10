@@ -1,0 +1,691 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bil ve Fethet - Harita</title>
+  <style>
+    :root{
+      --bg:#0b1020; --card:#121a33; --text:#eaf0ff; --muted:#aab6e8;
+      --p1:#4cc9f0; --p2:#f72585; --neutral:#2a355f;
+      --good:#2dd4bf; --bad:#fb7185; --border: rgba(255,255,255,.12);
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+      background: radial-gradient(1200px 800px at 20% 10%, #18224a 0%, var(--bg) 60%);
+      color:var(--text);
+      min-height:100vh;
+      display:flex; align-items:center; justify-content:center;
+      padding:16px;
+    }
+    .app{
+      width:min(1100px, 100%);
+      display:grid;
+      grid-template-columns: 1.25fr .75fr;
+      gap:14px;
+    }
+    .panel{
+      background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.02));
+      border:1px solid var(--border);
+      border-radius:18px;
+      box-shadow: 0 18px 60px rgba(0,0,0,.45);
+      overflow:hidden;
+    }
+    .header{
+      padding:14px 16px;
+      border-bottom:1px solid var(--border);
+      display:flex; align-items:center; justify-content:space-between;
+      gap:10px;
+    }
+    .title h1{margin:0; font-size:16px}
+    .title small{color:var(--muted)}
+    .stats{display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end; font-size:12px; color:var(--muted);}
+    .pill{
+      padding:6px 10px; border:1px solid var(--border); border-radius:999px;
+      background: rgba(0,0,0,.18); display:flex; gap:8px; align-items:center;
+    }
+    .dot{width:9px; height:9px; border-radius:99px; display:inline-block}
+    .dot.p1{background:var(--p1)}
+    .dot.p2{background:var(--p2)}
+    .dot.n{background:var(--neutral)}
+    .content{padding:14px 16px}
+    .right .content{display:flex; flex-direction:column; gap:12px}
+
+    .card{
+      background: rgba(0,0,0,.20);
+      border:1px solid var(--border);
+      border-radius:16px;
+      padding:12px;
+    }
+    .card h2{margin:0 0 8px 0; font-size:14px}
+    .qtext{font-size:14px; line-height:1.35}
+    .answers{display:grid; grid-template-columns:1fr; gap:8px; margin-top:10px}
+
+    button{
+      border:1px solid var(--border);
+      background: rgba(255,255,255,.06);
+      color:var(--text);
+      padding:10px 10px;
+      border-radius:12px;
+      cursor:pointer;
+      text-align:left;
+      transition: filter .15s ease, transform .06s ease, border-color .15s ease;
+    }
+    button:hover{ filter: brightness(1.08); border-color: rgba(255,255,255,.24); }
+    button:active{ transform: translateY(1px); }
+    button:disabled{ opacity:.5; cursor:not-allowed; }
+
+    .msg{font-size:13px; color:var(--muted); display:flex; align-items:center; gap:8px;}
+    .msg.good{color: var(--good)}
+    .msg.bad{color: var(--bad)}
+
+    .row{display:flex; gap:10px; flex-wrap:wrap}
+    .row > *{flex:1}
+    .small{font-size:12px; color:var(--muted)}
+    .footerActions{display:flex; gap:10px; flex-wrap:wrap}
+    .primary{ background: rgba(76,201,240,.16); border-color: rgba(76,201,240,.35); }
+    .danger{ background: rgba(247,37,133,.14); border-color: rgba(247,37,133,.35); }
+
+    /* MAP */
+    .mapWrap{
+      background: rgba(0,0,0,.18);
+      border:1px solid var(--border);
+      border-radius:16px;
+      padding:10px;
+    }
+    svg{width:100%; height:auto; display:block}
+    .region{
+      stroke: rgba(255,255,255,.22);
+      stroke-width: 2;
+      cursor: pointer;
+      transition: filter .15s ease, stroke .15s ease, transform .08s ease;
+      transform-origin: center;
+    }
+    .region:hover{ filter: brightness(1.08); stroke: rgba(255,255,255,.38); }
+    .region.selected{ stroke: rgba(255,255,255,.65); filter: brightness(1.12); }
+    .region.targetable{ stroke-dasharray: 6 6; }
+    .label{
+      font-size: 12px;
+      fill: rgba(255,255,255,.85);
+      pointer-events: none;
+      font-weight: 700;
+    }
+    .subLabel{
+      font-size: 11px;
+      fill: rgba(255,255,255,.70);
+      pointer-events: none;
+    }
+
+    @media (max-width: 920px){
+      .app{grid-template-columns:1fr}
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- LEFT: SVG MAP -->
+    <section class="panel left">
+      <div class="header">
+        <div class="title">
+          <h1>Bil ve Fethet (Harita)</h1>
+          <small>Komşu bölgelere saldır. Doğru bil = fethet.</small>
+        </div>
+        <div class="stats" id="stats"></div>
+      </div>
+      <div class="content">
+        <div class="mapWrap">
+          <svg viewBox="0 0 900 560" aria-label="Harita">
+            <!-- Sea / background -->
+            <defs>
+              <linearGradient id="sea" x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0" stop-color="rgba(76,201,240,.10)"/>
+                <stop offset="1" stop-color="rgba(247,37,133,.06)"/>
+              </linearGradient>
+              <filter id="softShadow" x="-20%" y="-20%" width="140%" height="140%">
+                <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="rgba(0,0,0,.45)"/>
+              </filter>
+            </defs>
+            <rect x="0" y="0" width="900" height="560" rx="22" fill="url(#sea)" />
+            <!-- Regions (10) -->
+            <!-- ID'ler JS ile eşleşiyor: r1..r10 -->
+            <g filter="url(#softShadow)">
+              <path id="r1" class="region" d="M110,110 L280,80 L360,150 L290,230 L140,220 Z" />
+              <path id="r2" class="region" d="M360,150 L520,115 L600,180 L520,260 L380,240 Z" />
+              <path id="r3" class="region" d="M600,180 L740,165 L820,250 L700,300 L520,260 Z" />
+              <path id="r4" class="region" d="M140,220 L290,230 L330,320 L220,380 L110,310 Z" />
+              <path id="r5" class="region" d="M290,230 L380,240 L520,260 L500,350 L340,365 L330,320 Z" />
+              <path id="r6" class="region" d="M520,260 L700,300 L650,390 L500,350 Z" />
+              <path id="r7" class="region" d="M110,310 L220,380 L190,480 L80,420 Z" />
+              <path id="r8" class="region" d="M220,380 L340,365 L360,470 L250,520 L190,480 Z" />
+              <path id="r9" class="region" d="M340,365 L500,350 L520,455 L420,520 L360,470 Z" />
+              <path id="r10" class="region" d="M500,350 L650,390 L690,490 L520,455 Z" />
+            </g>
+
+            <!-- Labels -->
+            <g>
+              <text class="label" x="210" y="160">Kuzeybatı</text>
+              <text class="subLabel" x="210" y="180" id="t1"></text>
+
+              <text class="label" x="445" y="185">Kuzey</text>
+              <text class="subLabel" x="445" y="205" id="t2"></text>
+
+              <text class="label" x="690" y="235">Kuzeydoğu</text>
+              <text class="subLabel" x="690" y="255" id="t3"></text>
+
+              <text class="label" x="165" y="315">Batı</text>
+              <text class="subLabel" x="165" y="335" id="t4"></text>
+
+              <text class="label" x="395" y="310">Merkez</text>
+              <text class="subLabel" x="395" y="330" id="t5"></text>
+
+              <text class="label" x="585" y="335">Doğu</text>
+              <text class="subLabel" x="585" y="355" id="t6"></text>
+
+              <text class="label" x="110" y="420">Güneybatı</text>
+              <text class="subLabel" x="110" y="440" id="t7"></text>
+
+              <text class="label" x="250" y="455">Güney</text>
+              <text class="subLabel" x="250" y="475" id="t8"></text>
+
+              <text class="label" x="405" y="455">Güneydoğu</text>
+              <text class="subLabel" x="405" y="475" id="t9"></text>
+
+              <text class="label" x="565" y="445">Sınır</text>
+              <text class="subLabel" x="565" y="465" id="t10"></text>
+            </g>
+          </svg>
+        </div>
+
+        <div class="small" style="margin-top:10px;">
+          <b>Seçim:</b> Önce kendi bölgeni seç → sonra komşu hedef seç → soru cevapla.
+          Nötr bölgeleri de direkt ele geçirebilirsin (komşu şartı yok).
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT -->
+    <section class="panel right">
+      <div class="header">
+        <div class="title">
+          <h1>Tur Paneli</h1>
+          <small id="turnHint">Sıra: Sen</small>
+        </div>
+        <div class="footerActions">
+          <button class="primary" id="newGameBtn">Yeni Oyun</button>
+          <button class="danger" id="resetBtn">Sıfırla</button>
+        </div>
+      </div>
+
+      <div class="content">
+        <div class="card">
+          <h2>Soru</h2>
+          <div class="qtext" id="qText">Bir saldırı yap: önce kendi bölgeni, sonra hedefi seç.</div>
+          <div class="answers" id="answers"></div>
+          <div class="msg" id="msg"></div>
+        </div>
+
+        <div class="card">
+          <h2>Ayarlar</h2>
+          <div class="row">
+            <div>
+              <div class="small">Zorluk (AI)</div>
+              <select id="aiLevel" style="width:100%; margin-top:6px; padding:10px; border-radius:12px; border:1px solid var(--border); background:rgba(0,0,0,.20); color:var(--text)">
+                <option value="easy">Kolay</option>
+                <option value="normal" selected>Normal</option>
+                <option value="hard">Zor</option>
+              </select>
+            </div>
+            <div>
+              <div class="small">Soru Kategorisi</div>
+              <select id="category" style="width:100%; margin-top:6px; padding:10px; border-radius:12px; border:1px solid var(--border); background:rgba(0,0,0,.20); color:var(--text)">
+                <option value="mix" selected>Karışık</option>
+                <option value="genel">Genel</option>
+                <option value="tarih">Tarih</option>
+                <option value="cografya">Coğrafya</option>
+                <option value="bilim">Bilim</option>
+              </select>
+            </div>
+          </div>
+          <div class="small" style="margin-top:10px;">
+            Mekanik: <b>Komşu saldırısı</b> + <b>doğru cevap</b> → fetih. Yanlış → AI oynar.
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+<script>
+(() => {
+  const OWN = { NEUTRAL: 0, P1: 1, P2: 2 };
+
+  // Regions correspond to SVG ids r1..r10
+  const regions = [
+    { id: 1, name:"Kuzeybatı", owner: OWN.NEUTRAL, power: 3 },
+    { id: 2, name:"Kuzey",     owner: OWN.NEUTRAL, power: 3 },
+    { id: 3, name:"Kuzeydoğu", owner: OWN.NEUTRAL, power: 4 },
+    { id: 4, name:"Batı",      owner: OWN.NEUTRAL, power: 3 },
+    { id: 5, name:"Merkez",    owner: OWN.NEUTRAL, power: 4 },
+    { id: 6, name:"Doğu",      owner: OWN.NEUTRAL, power: 4 },
+    { id: 7, name:"Güneybatı", owner: OWN.NEUTRAL, power: 3 },
+    { id: 8, name:"Güney",     owner: OWN.NEUTRAL, power: 4 },
+    { id: 9, name:"Güneydoğu", owner: OWN.NEUTRAL, power: 4 },
+    { id:10, name:"Sınır",     owner: OWN.NEUTRAL, power: 5 },
+  ];
+
+  // Adjacency (komşuluk)
+  const adj = {
+    1:[2,4,5],
+    2:[1,3,5],
+    3:[2,6],
+    4:[1,5,7,8],
+    5:[1,2,4,6,8,9,10],
+    6:[2,3,5,10],
+    7:[4,8],
+    8:[4,5,7,9],
+    9:[5,8,10],
+    10:[5,6,9],
+  };
+
+  const questionBank = [
+    {cat:"genel", q:"Türkiye'nin başkenti neresidir?", a:["İstanbul","Ankara","İzmir","Bursa"], c:1},
+    {cat:"genel", q:"2 + 2 * 3 sonucu kaçtır?", a:["12","8","10","6"], c:1},
+    {cat:"genel", q:"Dünyanın en büyük okyanusu hangisidir?", a:["Atlas","Hint","Pasifik","Arktik"], c:2},
+    {cat:"genel", q:"İstiklal Marşı'nın yazarı kimdir?", a:["Yahya Kemal","Mehmet Akif","Nazım Hikmet","Orhan Veli"], c:1},
+
+    {cat:"tarih", q:"İstanbul'un fethi hangi yıldadır?", a:["1453","1071","1517","1923"], c:0},
+    {cat:"tarih", q:"Malazgirt Savaşı hangi yılda oldu?", a:["1453","1071","1299","1919"], c:1},
+    {cat:"tarih", q:"Cumhuriyet hangi tarihte ilan edildi?", a:["29 Ekim 1923","23 Nisan 1920","19 Mayıs 1919","30 Ağustos 1922"], c:0},
+
+    {cat:"cografya", q:"Ekvator hangi yarımküreleri ayırır?", a:["Doğu-Batı","Kuzey-Güney","Tropik-Polar","Kara-Deniz"], c:1},
+    {cat:"cografya", q:"Türkiye kaç denizle çevrilidir (genelde sayılan)?", a:["2","3","4","5"], c:2},
+    {cat:"cografya", q:"Dünyanın en yüksek dağı hangisidir?", a:["Everest","K2","Elbruz","Mont Blanc"], c:0},
+
+    {cat:"bilim", q:"Suyun kimyasal formülü nedir?", a:["H2O","CO2","O2","NaCl"], c:0},
+    {cat:"bilim", q:"Işığın boşluktaki hızı yaklaşık kaçtır?", a:["300 km/s","3.000 km/s","30.000 km/s","300.000 km/s"], c:3},
+    {cat:"bilim", q:"Dünya'nın uydusu hangisidir?", a:["Mars","Ay","Venüs","Güneş"], c:1},
+  ];
+
+  // --- UI hooks ---
+  const $ = (id) => document.getElementById(id);
+  const statsEl = $("stats");
+  const msgEl = $("msg");
+  const qTextEl = $("qText");
+  const answersEl = $("answers");
+  const turnHintEl = $("turnHint");
+  const aiLevelEl = $("aiLevel");
+  const categoryEl = $("category");
+
+  // State for attack selection
+  let isPlayerTurn = true;
+  let locked = false;
+
+  let fromId = null; // player's selected source region
+  let toId = null;   // selected target region
+  let currentQuestion = null;
+
+  function regionById(id){ return regions.find(r => r.id === id); }
+
+  function ownerColor(owner){
+    if (owner === OWN.P1) return getComputedStyle(document.documentElement).getPropertyValue('--p1').trim();
+    if (owner === OWN.P2) return getComputedStyle(document.documentElement).getPropertyValue('--p2').trim();
+    return getComputedStyle(document.documentElement).getPropertyValue('--neutral').trim();
+  }
+
+  function ownerLabel(owner){
+    if (owner === OWN.P1) return "Sen";
+    if (owner === OWN.P2) return "AI";
+    return "Nötr";
+  }
+
+  function setMessage(text, kind){
+    msgEl.textContent = text || "";
+    msgEl.className = `msg ${kind||""}`.trim();
+  }
+
+  function filteredQuestions(){
+    const cat = categoryEl.value;
+    if (cat === "mix") return questionBank;
+    return questionBank.filter(q => q.cat === cat);
+  }
+
+  function pickQuestion(){
+    const qs = filteredQuestions();
+    return qs[Math.floor(Math.random()*qs.length)];
+  }
+
+  function renderStats(){
+    const p1 = regions.filter(r=>r.owner===OWN.P1).length;
+    const p2 = regions.filter(r=>r.owner===OWN.P2).length;
+    const n  = regions.filter(r=>r.owner===OWN.NEUTRAL).length;
+    const turn = isPlayerTurn ? "Sen" : "AI";
+    statsEl.innerHTML = `
+      <div class="pill"><span class="dot p1"></span> Sen: <b style="color:var(--text)">${p1}</b></div>
+      <div class="pill"><span class="dot p2"></span> AI: <b style="color:var(--text)">${p2}</b></div>
+      <div class="pill"><span class="dot n"></span> Nötr: <b style="color:var(--text)">${n}</b></div>
+      <div class="pill">Tur: <b style="color:var(--text)">${turn}</b></div>
+    `;
+    turnHintEl.textContent = `Sıra: ${turn}`;
+  }
+
+  function paintMap(){
+    for (const r of regions){
+      const el = document.getElementById(`r${r.id}`);
+      el.setAttribute("fill", ownerColor(r.owner));
+      el.classList.remove("selected","targetable");
+    }
+
+    // labels: show owner + power
+    for (const r of regions){
+      const t = document.getElementById(`t${r.id}`);
+      t.textContent = `${ownerLabel(r.owner)} • Güç ${r.power}`;
+    }
+
+    // selection highlighting
+    if (fromId){
+      document.getElementById(`r${fromId}`).classList.add("selected");
+      // mark possible targets:
+      const from = regionById(fromId);
+      const neigh = adj[fromId] || [];
+      for (const nid of neigh){
+        // you can target neighbors that are not yours
+        if (regionById(nid).owner !== from.owner){
+          document.getElementById(`r${nid}`).classList.add("targetable");
+        }
+      }
+      // neutrals are always targetable (even if not neighbor) BUT we’ll still allow direct click
+    }
+    if (toId){
+      document.getElementById(`r${toId}`).classList.add("selected");
+    }
+
+    renderStats();
+    checkGameEnd();
+  }
+
+  function canSelectFrom(id){
+    return regionById(id).owner === OWN.P1;
+  }
+
+  function isNeighbor(a,b){
+    return (adj[a] || []).includes(b);
+  }
+
+  function canTarget(from, to){
+    const target = regionById(to);
+    if (!target) return false;
+    // Neutral targets: allow always (kolay fetih hissi)
+    if (target.owner === OWN.NEUTRAL) return true;
+    // Enemy: must be neighbor
+    return isNeighbor(from, to);
+  }
+
+  function clearSelection(){
+    fromId = null;
+    toId = null;
+    currentQuestion = null;
+    qTextEl.textContent = "Bir saldırı yap: önce kendi bölgeni, sonra hedefi seç.";
+    answersEl.innerHTML = "";
+  }
+
+  function onRegionClick(id){
+    if (!isPlayerTurn || locked) return;
+
+    // Step 1: choose source (your region)
+    if (!fromId){
+      if (!canSelectFrom(id)){
+        setMessage("Önce SENİN olan bir bölge seç (mavi).", "bad");
+        return;
+      }
+      fromId = id;
+      setMessage(`Kaynak seçildi: ${regionById(id).name}. Şimdi hedef seç.`, "");
+      paintMap();
+      return;
+    }
+
+    // Step 2: choose target
+    if (!toId){
+      if (id === fromId){
+        setMessage("Hedef için farklı bir bölge seç.", "bad");
+        return;
+      }
+      if (!canTarget(fromId, id)){
+        setMessage("Bu hedefe saldıramazsın: Rakibe saldırı sadece KOMŞU bölgeye olur. (Nötr her zaman alınır.)", "bad");
+        return;
+      }
+      toId = id;
+      currentQuestion = pickQuestion();
+      showQuestion(currentQuestion);
+      setMessage(`Hedef: ${regionById(id).name}. Doğru cevabı bul!`, "");
+      paintMap();
+      return;
+    }
+
+    // If both selected, clicking again resets target choice
+    if (toId){
+      toId = null;
+      currentQuestion = null;
+      answersEl.innerHTML = "";
+      qTextEl.textContent = "Hedefi tekrar seçebilirsin.";
+      setMessage("Hedef temizlendi. Yeni hedef seç.", "");
+      paintMap();
+    }
+  }
+
+  function showQuestion(q){
+    qTextEl.textContent = q.q;
+    answersEl.innerHTML = "";
+    q.a.forEach((txt, idx) => {
+      const btn = document.createElement("button");
+      btn.textContent = txt;
+      btn.addEventListener("click", () => answer(idx));
+      answersEl.appendChild(btn);
+    });
+  }
+
+  function resolveAttack(attackerOwner, target){
+    const p1Count = regions.filter(r=>r.owner===OWN.P1).length;
+    const p2Count = regions.filter(r=>r.owner===OWN.P2).length;
+
+    const diff = aiLevelEl.value;
+    const aiBoost = (diff==="easy") ? -1 : (diff==="hard") ? 1 : 0;
+
+    let atkBase = 1 + Math.floor(Math.random()*4); // 1..4
+    let bonus = 0;
+    if (attackerOwner === OWN.P1) bonus = Math.floor(p1Count/3);
+    if (attackerOwner === OWN.P2) bonus = Math.floor(p2Count/3) + aiBoost;
+
+    const attackPower = atkBase + bonus;
+    const defensePower = target.power;
+
+    return { attackPower, defensePower, win: attackPower >= defensePower };
+  }
+
+  function claim(owner, target){
+    target.owner = owner;
+    target.power = Math.min(7, target.power + 1);
+  }
+
+  function answer(idx){
+    if (!isPlayerTurn || locked) return;
+    if (!fromId || !toId || !currentQuestion){
+      setMessage("Sırayla: kendi bölgen → hedef → soru.", "bad");
+      return;
+    }
+
+    locked = true;
+    [...answersEl.querySelectorAll("button")].forEach(b => b.disabled = true);
+
+    const target = regionById(toId);
+    const correct = (idx === currentQuestion.c);
+
+    if (correct){
+      if (target.owner === OWN.NEUTRAL){
+        claim(OWN.P1, target);
+        setMessage("Doğru! Nötr bölgeyi ele geçirdin ✅", "good");
+      } else if (target.owner === OWN.P1){
+        target.power = Math.min(8, target.power + 1);
+        setMessage("Doğru! Kendi bölgen güçlendi 💪", "good");
+      } else {
+        const res = resolveAttack(OWN.P1, target);
+        if (res.win){
+          claim(OWN.P1, target);
+          setMessage(`Doğru! Komşu saldırı başarılı (Atk ${res.attackPower} / Def ${res.defensePower}) ⚔️`, "good");
+        } else {
+          setMessage(`Doğru ama saldırı yetmedi (Atk ${res.attackPower} / Def ${res.defensePower})`, "bad");
+        }
+      }
+      endPlayerTurn();
+    } else {
+      setMessage("Yanlış… Tur AI'a geçti ❌", "bad");
+      endPlayerTurn(true);
+    }
+  }
+
+  function endPlayerTurn(wrong=false){
+    paintMap();
+    clearSelection();
+    isPlayerTurn = false;
+    renderStats();
+    qTextEl.textContent = wrong ? "AI düşünüyor..." : "AI hamle yapıyor...";
+    answersEl.innerHTML = "";
+    setTimeout(aiTurn, 650);
+  }
+
+  function aiCorrectChance(){
+    const diff = aiLevelEl.value;
+    if (diff === "easy") return 0.55;
+    if (diff === "hard") return 0.80;
+    return 0.68;
+  }
+
+  function aiChooseMove(){
+    // Prefer: neutral adjacent to AI; else any neutral; else weakest adjacent player region
+    const aiRegions = regions.filter(r=>r.owner===OWN.P2);
+    const neutrals = regions.filter(r=>r.owner===OWN.NEUTRAL);
+    const playerRegions = regions.filter(r=>r.owner===OWN.P1);
+
+    function neighborsOfSet(set){
+      const s = new Set(set.map(r=>r.id));
+      const out = new Set();
+      for (const r of set){
+        (adj[r.id]||[]).forEach(n => out.add(n));
+      }
+      // remove own ids
+      for (const id of s) out.delete(id);
+      return [...out];
+    }
+
+    if (aiRegions.length){
+      const neigh = neighborsOfSet(aiRegions);
+      const neutralAdj = neigh.map(id=>regionById(id)).filter(r=>r && r.owner===OWN.NEUTRAL);
+      if (neutralAdj.length) return { type:"takeNeutral", target: neutralAdj[Math.floor(Math.random()*neutralAdj.length)] };
+
+      const playerAdj = neigh.map(id=>regionById(id)).filter(r=>r && r.owner===OWN.P1);
+      if (playerAdj.length){
+        playerAdj.sort((a,b)=>a.power-b.power);
+        return { type:"attack", target: playerAdj[0] };
+      }
+    }
+
+    if (neutrals.length) return { type:"takeNeutral", target: neutrals[Math.floor(Math.random()*neutrals.length)] };
+
+    if (playerRegions.length){
+      playerRegions.sort((a,b)=>a.power-b.power);
+      return { type:"attack", target: playerRegions[0] };
+    }
+
+    return { type:"noop", target: null };
+  }
+
+  function aiTurn(){
+    if (checkGameEnd(true)) return;
+
+    const move = aiChooseMove();
+    const correct = Math.random() < aiCorrectChance();
+
+    if (!move.target){
+      setMessage("AI pas geçti. Sıra sende.", "good");
+      isPlayerTurn = true;
+      locked = false;
+      renderStats();
+      return;
+    }
+
+    if (correct){
+      if (move.target.owner === OWN.NEUTRAL){
+        claim(OWN.P2, move.target);
+        setMessage(`AI doğru bildi ve "${move.target.name}" bölgesini aldı.`, "bad");
+      } else {
+        const res = resolveAttack(OWN.P2, move.target);
+        if (res.win){
+          claim(OWN.P2, move.target);
+          setMessage(`AI saldırdı ve "${move.target.name}" bölgesini aldı (Atk ${res.attackPower} / Def ${res.defensePower}).`, "bad");
+        } else {
+          setMessage(`AI saldırdı ama alamadı (Atk ${res.attackPower} / Def ${res.defensePower}).`, "good");
+        }
+      }
+    } else {
+      setMessage("AI yanlış yaptı. Sıra sende.", "good");
+    }
+
+    paintMap();
+    isPlayerTurn = true;
+    locked = false;
+    clearSelection();
+    renderStats();
+  }
+
+  function checkGameEnd(silent=false){
+    const n = regions.filter(r=>r.owner===OWN.NEUTRAL).length;
+    if (n > 0) return false;
+
+    const p1 = regions.filter(r=>r.owner===OWN.P1).length;
+    const p2 = regions.filter(r=>r.owner===OWN.P2).length;
+
+    if (!silent){
+      if (p1 > p2) setMessage(`Oyun bitti! Kazandın 🏆 (Sen ${p1} - AI ${p2})`, "good");
+      else if (p2 > p1) setMessage(`Oyun bitti! AI kazandı 🤖 (Sen ${p1} - AI ${p2})`, "bad");
+      else setMessage(`Oyun bitti! Berabere 🤝 (Sen ${p1} - AI ${p2})`, "");
+      qTextEl.textContent = "Yeni oyun başlatabilirsin.";
+      answersEl.innerHTML = "";
+      locked = true;
+    }
+    return true;
+  }
+
+  function resetGame(randomStart=false){
+    // reset basics
+    const basePowers = {1:3,2:3,3:4,4:3,5:4,6:4,7:3,8:4,9:4,10:5};
+    for (const r of regions){
+      r.owner = OWN.NEUTRAL;
+      r.power = basePowers[r.id];
+    }
+
+    if (randomStart){
+      const shuffled = [...regions].sort(()=>Math.random()-0.5);
+      shuffled.slice(0,2).forEach(r => r.owner = OWN.P1);
+      shuffled.slice(2,4).forEach(r => r.owner = OWN.P2);
+    }
+
+    isPlayerTurn = true;
+    locked = false;
+    setMessage("", "");
+    clearSelection();
+    paintMap();
+  }
+
+  // bind SVG clicks
+  for (const r of regions){
+    const el = document.getElementById(`r${r.id}`);
+    el.addEventListener("click", () => onRegionClick(r.id));
+  }
+
+  $("newGameBtn").addEventListener("click", () => resetGame(true));
+  $("resetBtn").addEventListener("click", () => resetGame(false));
+
+  resetGame(true);
+})();
+</script>
+</body>
+</html>
